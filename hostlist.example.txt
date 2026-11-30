@@ -1,0 +1,9 @@
+# One remote host per line: [user@]hostname [label]
+# Blank lines and lines starting with # are ignored.
+# The label is what appears in the dashboard; it defaults to the hostname.
+# With common_user set in fleet-agent.json, plain hostnames get that user automatically.
+
+web01.example.internal web01
+web02.example.internal web02
+db01.example.internal db01
+# alternate-user@special.example.internal special-host

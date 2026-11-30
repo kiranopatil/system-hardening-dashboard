@@ -1,0 +1,652 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Universal System Hardening Dashboard</title>
+<style>
+:root{
+  --bg:#080d14;--panel:#0f1722;--panel2:#131e2b;--line:#1e2c3c;
+  --text:#e7eef7;--muted:#90a2b9;--accent:#54d6c3;--accent2:#7aa2ff;
+  --pass:#3ddc97;--fail:#ff6b6b;--warn:#ffc857;--unknown:#9aa7b8;
+  --manual:#c792ea;--na:#5c6b7d;--error:#ff8f6b;--radius:14px;
+}
+*{box-sizing:border-box}
+body{
+  margin:0;color:var(--text);font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  background:radial-gradient(900px 600px at 12% -10%,#123047 0%,transparent 60%),
+             radial-gradient(800px 500px at 95% 0%,#1b2340 0%,transparent 55%),var(--bg);
+  min-height:100vh;
+}
+.wrap{max-width:1280px;margin:0 auto;padding:28px 22px 56px}
+a{color:var(--accent2)}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+header.top{display:flex;flex-wrap:wrap;gap:18px;align-items:flex-end;justify-content:space-between;margin-bottom:22px}
+h1{margin:0;font-size:clamp(24px,3.2vw,38px);letter-spacing:-.03em;
+   background:linear-gradient(100deg,#fff,var(--accent));-webkit-background-clip:text;background-clip:text;color:transparent}
+.sub{color:var(--muted);margin-top:6px;max-width:760px}
+.badge{display:inline-flex;align-items:center;gap:6px;padding:3px 9px;border:1px solid var(--line);
+  border-radius:999px;background:#111c29;font-size:12px;font-weight:650;letter-spacing:.02em;text-transform:uppercase;white-space:nowrap}
+.badge.pass{color:var(--pass);border-color:#204c3e;background:#10261f}
+.badge.fail{color:var(--fail);border-color:#5a2b30;background:#2a171b}
+.badge.warn{color:var(--warn);border-color:#5c4a24;background:#292311}
+.badge.unknown{color:var(--unknown);border-color:#394656;background:#171f2a}
+.badge.manual{color:var(--manual);border-color:#4a3860;background:#20182c}
+.badge.not_applicable{color:var(--na);border-color:#2c3846;background:#141b24}
+.badge.error{color:var(--error);border-color:#603426;background:#2a1a14}
+.badge.critical{color:var(--fail)}.badge.high{color:#ff9b7a}.badge.medium{color:var(--warn)}
+.badge.low{color:var(--accent2)}.badge.info{color:var(--muted)}
+.top-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.btn{padding:8px 12px;border-radius:10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);font-size:13px}
+.btn:hover{border-color:#36506b;background:#182636}
+.btn.primary{border-color:#2e7269;background:#123a37;color:#bff7ec}
+input[type=search],select,input[type=file]{border:1px solid var(--line);background:#0c1420;border-radius:9px;padding:8px 10px;color:var(--text)}
+input[type=file]{max-width:230px;font-size:12px}
+.hostbar{position:sticky;top:0;z-index:30;margin:-4px -8px 18px;padding:10px 8px;
+  background:linear-gradient(180deg,rgba(8,13,20,.97),rgba(8,13,20,.84));
+  backdrop-filter:blur(12px);border-bottom:1px solid var(--line)}
+.hostbar-inner{display:flex;align-items:center;gap:12px;min-width:0}
+.eyebrow{color:var(--muted);font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.12em;white-space:nowrap}
+.hosttabs{display:flex;gap:8px;overflow-x:auto;padding:2px 2px 6px;flex:1;min-width:0;
+  scrollbar-width:thin;scrollbar-color:#2b3d52 transparent}
+.hosttabs::-webkit-scrollbar{height:6px}
+.hosttabs::-webkit-scrollbar-thumb{background:#2b3d52;border-radius:99px}
+.hosttab{flex:0 0 auto;min-width:150px;max-width:260px;display:flex;flex-direction:column;gap:5px;
+  text-align:left;padding:9px 12px;border:1px solid var(--line);border-radius:12px;
+  background:linear-gradient(160deg,#0d1622,#0a121b);color:var(--muted);
+  transition:border-color .15s,background .15s,transform .15s,box-shadow .15s}
+.hosttab:hover{border-color:#36506b;background:#111d2b;color:var(--text);transform:translateY(-1px)}
+.hosttab.active{border-color:#2e7269;background:linear-gradient(160deg,#12332f,#0d1a22);color:var(--text);
+  box-shadow:0 0 0 1px #2e7269 inset,0 8px 24px rgba(0,0,0,.25)}
+.hosttab .name{display:flex;align-items:center;gap:7px;font-size:13px;font-weight:700;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hosttab .meta{display:flex;align-items:center;gap:8px;font-size:11px;color:var(--muted);
+  font-variant-numeric:tabular-nums;white-space:nowrap}
+.hosttab .src{color:#6f86a1;border:1px solid var(--line);border-radius:999px;padding:0 6px;
+  font-size:10px;text-transform:uppercase;letter-spacing:.05em}
+.hosttab.stale{opacity:.78}
+.hosttab .src.stale{color:var(--warn);border-color:#5c4a24;background:#292311}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--unknown);flex:0 0 auto;
+  box-shadow:0 0 0 3px rgba(154,167,184,.12)}
+.dot.pass{background:var(--pass);box-shadow:0 0 0 3px rgba(61,220,151,.12)}
+.dot.warn{background:var(--warn);box-shadow:0 0 0 3px rgba(255,200,87,.12)}
+.dot.fail{background:var(--fail);box-shadow:0 0 0 3px rgba(255,107,107,.12)}
+.hostbar-note{color:var(--muted);font-size:11px;white-space:nowrap}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(175px,1fr));gap:12px;margin:20px 0}
+.card{background:linear-gradient(160deg,var(--panel),#0c1420);border:1px solid var(--line);border-radius:var(--radius);
+  padding:16px;min-height:118px;transition:border-color .15s,transform .15s,box-shadow .15s}
+.card:hover{border-color:#2b4258;transform:translateY(-2px);box-shadow:0 10px 30px rgba(0,0,0,.22)}
+.card .label{color:var(--muted);font-size:12px;text-transform:uppercase;letter-spacing:.07em}
+.card .value{font-size:30px;font-weight:750;font-variant-numeric:tabular-nums;line-height:1.25;margin-top:8px}
+.card .hint{color:var(--muted);font-size:12px;margin-top:4px}
+.ring{width:46px;height:46px;border-radius:50%;display:grid;place-items:center;float:right;
+  background:conic-gradient(var(--accent) var(--pct,#0%),#1c2a39 0);position:relative}
+.ring:after{content:"";position:absolute;inset:6px;border-radius:50%;background:#0d1622}
+.ring span{position:relative;z-index:1;font-size:11px;font-weight:700}
+.panel{position:relative;overflow:hidden;background:var(--panel);border:1px solid var(--line);
+  border-radius:var(--radius);padding:18px;margin-top:18px}
+.panel:before{content:"";position:absolute;inset:0 0 auto;height:1px;
+  background:linear-gradient(90deg,transparent,#2e7269,transparent);opacity:.55}
+.panel h2{margin:0 0 4px;font-size:18px}
+.panel .desc{color:var(--muted);font-size:13px;margin:0 0 14px}
+.hostline{display:flex;flex-wrap:wrap;gap:8px 22px;color:var(--muted);font-size:13px}
+.hostline b{color:var(--text);font-weight:600}
+.catgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(245px,1fr));gap:12px}
+.catcard{text-align:left;background:var(--panel2);border:1px solid var(--line);border-radius:12px;padding:14px;width:100%}
+.catcard:hover{border-color:#356178;transform:translateY(-1px)}
+.catcard.active{border-color:var(--accent);box-shadow:0 0 0 1px #2e7269 inset}
+.catcard .name{font-weight:700;font-size:14px}
+.catcard .meta{color:var(--muted);font-size:12px;margin:6px 0 10px;font-variant-numeric:tabular-nums}
+.bar{height:6px;border-radius:6px;background:#1c2a39;overflow:hidden}
+.bar span{display:block;height:100%;background:linear-gradient(90deg,var(--accent2),var(--accent))}
+.stack{display:flex;gap:3px;margin-top:10px;height:6px}
+.stack i{display:block;border-radius:3px}
+.toolbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:14px}
+.toolbar input[type=search]{flex:1;min-width:200px}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{padding:6px 10px;border-radius:999px;border:1px solid var(--line);background:#0c1420;font-size:12px;color:var(--muted)}
+.chip:hover{color:var(--text)}
+.chip.active{color:#06231f;background:var(--accent);border-color:var(--accent);font-weight:700}
+label.toggle{display:flex;align-items:center;gap:6px;color:var(--muted);font-size:12px;cursor:pointer}
+.tablewrap{overflow:auto;border:1px solid var(--line);border-radius:12px}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th,td{padding:10px 12px;text-align:left;border-bottom:1px solid var(--line);vertical-align:top}
+th{position:sticky;top:0;background:#101a27;color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.06em;z-index:1}
+tbody tr.mainrow{cursor:pointer}
+tbody tr.mainrow:hover{background:#13202e}
+td.id{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--accent2);white-space:nowrap}
+td.detail{color:var(--muted);max-width:420px}
+.detail-row td{background:#0b1420;color:var(--muted)}
+.detail-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px;padding:6px 0}
+.detail-grid h4{margin:0 0 5px;color:var(--text);font-size:12px;text-transform:uppercase;letter-spacing:.06em}
+.detail-grid p{margin:0 0 10px}
+pre{white-space:pre-wrap;word-break:break-word;background:#070c13;border:1px solid var(--line);
+  border-radius:8px;padding:10px;margin:0;max-height:220px;overflow:auto;font-size:12px;color:#b9c9dc}
+.tags{display:flex;flex-wrap:wrap;gap:5px}
+.tag{font-size:11px;color:var(--muted);border:1px solid var(--line);border-radius:6px;padding:2px 6px}
+.fleet td{font-variant-numeric:tabular-nums}
+.fleet tbody tr{cursor:pointer;transition:background .12s}
+.fleet tbody tr.active{background:#12332f}
+.fleet tbody tr:hover{background:#13202e}
+.mini{font-size:11px;color:var(--muted)}
+.empty{padding:26px;text-align:center;color:var(--muted)}
+.footer{color:var(--muted);font-size:12px;margin-top:24px;line-height:1.7}
+.live{display:inline-flex;gap:6px;align-items:center;color:var(--muted);font-size:12px}
+.live:before{content:"";width:7px;height:7px;border-radius:50%;background:#526578}
+.live.on:before{background:var(--pass);box-shadow:0 0 8px var(--pass)}
+@media (max-width:820px){
+  .wrap{padding:18px 13px 40px}
+  th:nth-child(3),td:nth-child(3),th:nth-child(6),td:nth-child(6){display:none}
+  .card{min-height:102px}
+  .hostbar{margin:0 -13px 14px;padding:8px 13px}
+  .hostbar .eyebrow,.hostbar-note{display:none}
+  .hosttab{min-width:132px}
+}
+@media print{
+  body{background:#fff;color:#111}
+  .top-actions,.toolbar,.fleet-actions,.hostbar{display:none!important}
+  .panel,.card{background:#fff;border-color:#bbb}
+  td.detail,.desc,.hint,.footer{color:#444}
+}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;transform:none!important}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <div>
+      <h1>Universal System Hardening</h1>
+      <div class="sub" id="subtitle"></div>
+      <div class="top-actions" style="margin-top:12px">
+        <span class="live" id="live" title="Fleet sync runs every 2 minutes when served over HTTP">Offline · embedded snapshot</span>
+        <button class="btn" id="sync-btn" title="Fetch snapshots published by remote hosts">Sync fleet</button>
+        <button class="btn" id="import-btn" title="Load snapshot.json files from other hosts">Add host snapshot</button>
+        <input type="file" id="import-files" accept=".json,application/json" multiple hidden>
+        <button class="btn" id="export-btn">Export JSON</button>
+        <button class="btn" id="copy-btn">Copy summary</button>
+        <button class="btn" id="print-btn">Print / PDF</button>
+      </div>
+    </div>
+    <div class="top-actions"><span class="badge" id="host-badge"></span><span class="badge" id="overall-badge"></span></div>
+  </header>
+
+  <nav class="hostbar" aria-label="Host selector">
+    <div class="hostbar-inner">
+      <span class="eyebrow">Hosts</span>
+      <div class="hosttabs" id="host-tabs" role="tablist" aria-label="Host snapshots"></div>
+      <span class="hostbar-note" id="host-tabs-note"></span>
+    </div>
+  </nav>
+
+  <section class="cards" id="cards" aria-label="Summary"></section>
+
+  <section class="panel">
+    <h2>Host profile</h2>
+    <p class="desc">Evidence was collected read-only. Unreadable state is reported as unknown, never silently treated as compliant.</p>
+    <div class="hostline" id="hostline"></div>
+  </section>
+
+  <section class="panel">
+    <h2>Category breakdown</h2>
+    <p class="desc">Select a category to filter the control list. Scores weigh critical and high controls more heavily.</p>
+    <div class="catgrid" id="categories"></div>
+  </section>
+
+  <section class="panel">
+    <h2>Controls</h2>
+    <p class="desc">Click any row for objective, rationale, evidence, and remediation guidance.</p>
+    <div class="toolbar">
+      <input type="search" id="search" placeholder="Search controls, evidence, tags…" aria-label="Search controls">
+      <div class="chips" id="status-chips"></div>
+      <select id="severity" aria-label="Filter by severity"><option value="all">All severities</option></select>
+      <select id="sort" aria-label="Sort controls">
+        <option value="severity">Sort: severity</option>
+        <option value="status">Sort: status</option>
+        <option value="id">Sort: ID</option>
+        <option value="category">Sort: category</option>
+      </select>
+      <label class="toggle"><input type="checkbox" id="gaps-only"> Gaps only</label>
+    </div>
+    <div class="tablewrap">
+      <table id="controls-table">
+        <thead><tr><th>ID</th><th>Control</th><th>Category</th><th>Severity</th><th>Status</th><th>Finding</th></tr></thead>
+        <tbody id="controls-body"></tbody>
+      </table>
+    </div>
+    <div class="empty" id="table-empty" hidden>No controls match the current filters.</div>
+  </section>
+
+  <section class="panel">
+    <h2>Host comparison</h2>
+    <p class="desc">Use the host tabs above or click a row to switch hosts. Load <code>snapshot.json</code> files produced on other machines to compare hardening posture across a fleet.</p>
+    <div class="tablewrap">
+      <table class="fleet">
+        <thead><tr><th>Host</th><th>OS</th><th>Generated</th><th>Score</th><th>Gaps</th><th>High gaps</th><th></th></tr></thead>
+        <tbody id="fleet-body"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <div class="footer" id="footer"></div>
+</div>
+
+<script id="snapshot-data" type="application/json">__SNAPSHOT__</script>
+<script id="checklist-data" type="application/json">__CHECKLIST__</script>
+<script>
+"use strict";
+const snapshotData = JSON.parse(document.getElementById("snapshot-data").textContent);
+const catalog = JSON.parse(document.getElementById("checklist-data").textContent);
+const STATUS = ["pass","fail","warn","unknown","manual","not_applicable","error"];
+const LABEL = {pass:"Pass",fail:"Fail",warn:"Review",unknown:"Unknown",manual:"Manual",not_applicable:"N/A",error:"Error"};
+const STATUS_ORDER = {fail:0,warn:1,error:2,unknown:3,manual:4,not_applicable:5,pass:6};
+const SEV_ORDER = {critical:0,high:1,medium:2,low:3,info:4};
+const COLORS = {pass:"var(--pass)",fail:"var(--fail)",warn:"var(--warn)",unknown:"var(--unknown)",manual:"var(--manual)",not_applicable:"var(--na)",error:"var(--error)"};
+let snapshots = [snapshotData];
+let active = 0;
+let filters = {q:"",status:"all",severity:"all",category:"all",gapsOnly:false,sort:"severity"};
+const POLL_MS = 120000;
+const STALE_MS = 10*60*1000;
+let lastSyncAt = null, nextPollAt = 0, pollFailures = 0;
+
+function esc(value){
+  return String(value == null ? "" : value).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+}
+function fmtDate(value){
+  if(!value) return "—";
+  const d = new Date(value);
+  return isNaN(d) ? String(value) : d.toLocaleString();
+}
+function isStale(s){
+  const t = new Date(s?.generated_at || 0).getTime();
+  return Number.isFinite(t) && t > 0 && Date.now() - t > STALE_MS;
+}
+function byId(){ return new Map(catalog.controls.map(c => [c.id,c])); }
+function metrics(s){
+  const controls = byId(), weights = catalog.catalog.severity_weights || {};
+  const counts = Object.fromEntries(STATUS.map(s => [s,0]));
+  let earned=0,total=0,assessed=0,gaps=0,high=0;
+  for(const [id,result] of Object.entries(s.results || {})){
+    const st = STATUS.includes(result.status) ? result.status : "unknown";
+    counts[st]++;
+    const sev = controls.get(id)?.severity || "info";
+    if(st === "fail" || st === "warn"){
+      gaps++;
+      if(sev === "critical" || sev === "high") high++;
+    }
+    if(st === "pass" || st === "fail" || st === "warn"){
+      assessed++;
+      const w = Number(weights[sev] || 0);
+      total += w;
+      earned += w * ({pass:1,warn:0.5,fail:0}[st]);
+    }
+  }
+  const n = catalog.controls.length || 1;
+  return {counts,assessed,gaps,high,score: total ? +(100*earned/total).toFixed(1) : null,
+          coverage:+(100*assessed/n).toFixed(1)};
+}
+function categoryMetrics(s,categoryId){
+  const weights = catalog.catalog.severity_weights || {};
+  const controls = catalog.controls.filter(c => c.category === categoryId);
+  const counts = Object.fromEntries(STATUS.map(s => [s,0]));
+  let earned=0,total=0;
+  for(const c of controls){
+    const st = s.results?.[c.id]?.status || "unknown";
+    counts[STATUS.includes(st)?st:"unknown"]++;
+    if(["pass","fail","warn"].includes(st)){
+      const w = Number(weights[c.severity] || 0);
+      total += w;
+      earned += w * ({pass:1,warn:0.5,fail:0}[st]);
+    }
+  }
+  return {counts,score: total ? +(100*earned/total).toFixed(1) : null,total:controls.length};
+}
+function statusBadge(status,severity){
+  const cls = severity ? "badge "+esc(severity) : "badge "+esc(status);
+  return `<span class="${cls}">${esc(severity || LABEL[status] || status)}</span>`;
+}
+function current(){ return snapshots[active] || snapshots[0]; }
+function hostLabel(s){ return s?.host?.label || s?.host?.hostname || "host"; }
+function hostKey(s){ return hostLabel(s).trim().toLowerCase(); }
+function overallClass(s){
+  const m = metrics(s);
+  if(!m.assessed) return "unknown";
+  if(m.high) return "fail";
+  if(m.gaps) return "warn";
+  return "pass";
+}
+function setActive(index, updateHash=true){
+  if(!snapshots.length) return;
+  active = Math.max(0, Math.min(Number(index)||0, snapshots.length-1));
+  if(updateHash && history.replaceState){
+    try{ history.replaceState(null,"","#host="+encodeURIComponent(hostLabel(snapshots[active]))); }catch(err){}
+  }
+  renderAll();
+}
+function restoreActive(){
+  const match = location.hash.match(/^#host=(.+)$/);
+  if(!match) return;
+  let label;
+  try{ label = decodeURIComponent(match[1]); }catch(err){ return; }
+  const idx = snapshots.findIndex(s => hostKey(s) === label.trim().toLowerCase());
+  if(idx >= 0) active = idx;
+}
+function mergeSnapshots(list){
+  const known = new Map(snapshots.map((s,i)=>[hostKey(s),i]));
+  const activeKey = snapshots[active] ? hostKey(snapshots[active]) : null;
+  const localKey = hostKey(snapshotData);
+  let changed = 0;
+  for(const s of list || []){
+    if(!s || s.schema_version !== "1.0" || !s.results) continue;
+    const key = hostKey(s);
+    const source = key === localKey ? "local" : "remote";
+    if(known.has(key)){
+      const idx = known.get(key), old = snapshots[idx];
+      if(new Date(s.generated_at || 0) > new Date(old.generated_at || 0)){
+        snapshots[idx] = {...s, source: old.source === "imported" ? "imported" : source};
+        changed++;
+      }
+    }else{
+      known.set(key, snapshots.length);
+      snapshots.push({...s, source});
+      changed++;
+    }
+  }
+  if(changed){
+    if(activeKey){
+      const idx = snapshots.findIndex(s => hostKey(s) === activeKey);
+      if(idx >= 0) active = idx;
+    }
+    if(active >= snapshots.length) active = snapshots.length - 1;
+    renderAll();
+  }
+  return changed;
+}
+function renderTabs(){
+  const tabs = snapshots.map((s,i)=>{
+    const m = metrics(s), label = hostLabel(s), stale = isStale(s);
+    const badge = stale
+      ? `<span class="src stale" title="Last snapshot is more than 10 minutes old">stale</span>`
+      : (s.source && s.source!=="local" ? `<span class="src">${esc(s.source)}</span>` : "");
+    return `<button class="hosttab${i===active?" active":""}${stale?" stale":""}" role="tab" aria-selected="${i===active}"
+        data-host-tab="${i}" title="${esc(label)} · ${m.score==null?"—":m.score+"%"} · ${m.gaps} gaps${stale?" · stale":""}">
+      <span class="name"><span class="dot ${overallClass(s)}"></span>${esc(label)}</span>
+      <span class="meta"><span>${m.score==null?"—":m.score+"%"}</span><span>${m.gaps} gap${m.gaps===1?"":"s"}</span>
+        ${badge}</span>
+    </button>`;
+  }).join("");
+  document.getElementById("host-tabs").innerHTML = tabs;
+  document.getElementById("host-tabs-note").textContent =
+    `${snapshots.length} host${snapshots.length===1?"":"s"} · ${fmtDate(current().generated_at)}`;
+  const nodes = [...document.querySelectorAll("[data-host-tab]")];
+  nodes.forEach((el,i)=>{
+    el.tabIndex = i===active ? 0 : -1;
+    el.addEventListener("click",()=>setActive(Number(el.dataset.hostTab)));
+    el.addEventListener("keydown",event=>{
+      let next = null;
+      if(event.key === "ArrowRight") next = (i+1)%nodes.length;
+      else if(event.key === "ArrowLeft") next = (i-1+nodes.length)%nodes.length;
+      else if(event.key === "Home") next = 0;
+      else if(event.key === "End") next = nodes.length-1;
+      if(next != null){
+        event.preventDefault();
+        setActive(next);
+        document.querySelector(`[data-host-tab="${next}"]`)?.focus();
+      }
+    });
+  });
+}
+
+function renderHeader(){
+  const s = current(), m = metrics(s);
+  document.getElementById("subtitle").textContent =
+    `${catalog.catalog.name} v${catalog.catalog.version} · ${catalog.controls.length} controls across ${catalog.categories.length} categories · ${s.generator?.read_only ? "read-only evidence" : "external snapshot"}`;
+  document.getElementById("host-badge").textContent = s.host?.label || s.host?.hostname || "host";
+  const overall = document.getElementById("overall-badge");
+  const map = {action_required:["fail","Action required"],review:["warn","Review needed"],complete:["pass","Complete"]};
+  const [cls,text] = map[m.gaps ? (m.high ? "action_required" : "review") : "complete"];
+  overall.className = "badge "+cls;
+  overall.textContent = text;
+}
+function renderCards(){
+  const m = metrics(current());
+  const cards = [
+    {label:"Weighted score",value:m.score==null?"—":m.score+"%",hint:"pass=1 · review=0.5 · fail=0",ring:m.score},
+    {label:"Assessed controls",value:m.assessed+"/"+catalog.controls.length,hint:"coverage "+m.coverage+"%"},
+    {label:"Gaps",value:m.gaps,hint:"fail + needs review"},
+    {label:"High-severity gaps",value:m.high,hint:"critical or high controls"},
+    {label:"Unverified",value:m.counts.unknown+m.counts.manual+m.counts.not_applicable+m.counts.error,hint:"unknown · manual · N/A · error"},
+  ];
+  document.getElementById("cards").innerHTML = cards.map(c => `
+    <div class="card">
+      ${c.ring!=null?`<div class="ring" style="--pct:${Math.max(0,c.ring)}%"><span>${Math.round(c.ring)}%</span></div>`:""}
+      <div class="label">${esc(c.label)}</div>
+      <div class="value">${esc(c.value)}</div>
+      <div class="hint">${esc(c.hint)}</div>
+    </div>`).join("");
+}
+function renderHost(){
+  const h = current().host || {};
+  const fields = [["Host",h.label],["OS",h.os_name],
+                  ["Platform",h.platform_profile?.name || h.distro_family || "auto-detected"],
+                  ["Tags",(h.platform_tags||[]).join(", ")],
+                  ["Kernel",h.kernel],["Architecture",h.architecture],
+                  ["User",h.user],["UID",h.euid],["Collected",current().generated_at]];
+  document.getElementById("hostline").innerHTML = fields.map(([k,v]) =>
+    `<span>${esc(k)}: <b>${esc(v ?? "—")}</b></span>`).join("");
+}
+function renderCategories(){
+  const s = current();
+  document.getElementById("categories").innerHTML = catalog.categories.slice().sort((a,b)=>(a.order||0)-(b.order||0)).map(c => {
+    const m = categoryMetrics(s,c.id);
+    const activeClass = filters.category === c.id ? " active" : "";
+    const stack = STATUS.map(st => m.counts[st] ? `<i style="width:${100*m.counts[st]/m.total}%;background:${COLORS[st]}" title="${LABEL[st]}: ${m.counts[st]}"></i>` : "").join("");
+    return `<button class="catcard${activeClass}" data-category="${esc(c.id)}">
+      <div class="name">${esc(c.name)}</div>
+      <div class="meta">${m.total} controls · score ${m.score==null?"—":m.score+"%"}</div>
+      <div class="bar"><span style="width:${m.score||0}%"></span></div>
+      <div class="stack">${stack}</div>
+    </button>`;
+  }).join("");
+  document.querySelectorAll(".catcard").forEach(el => el.addEventListener("click", () => {
+    filters.category = filters.category === el.dataset.category ? "all" : el.dataset.category;
+    document.getElementById("severity").value = "all";
+    renderCategories(); renderTable();
+  }));
+}
+function renderChips(){
+  const m = metrics(current());
+  const entries = [["all","All "+catalog.controls.length],...STATUS.map(st=>[st,LABEL[st]+" "+m.counts[st]])];
+  document.getElementById("status-chips").innerHTML = entries.map(([key,label]) =>
+    `<button class="chip${filters.status===key?" active":""}" data-status="${key}">${esc(label)}</button>`).join("");
+  document.querySelectorAll(".chip").forEach(el => el.addEventListener("click", () => {
+    filters.status = el.dataset.status; renderChips(); renderTable();
+  }));
+}
+function visibleControls(){
+  const s = current();
+  const categoryName = Object.fromEntries(catalog.categories.map(c=>[c.id,c.name]));
+  const q = filters.q.toLowerCase().trim();
+  const rows = catalog.controls.filter(c => {
+    const r = s.results?.[c.id] || {status:"unknown",detail:"",evidence:""};
+    if(filters.status !== "all" && r.status !== filters.status) return false;
+    if(filters.severity !== "all" && c.severity !== filters.severity) return false;
+    if(filters.category !== "all" && c.category !== filters.category) return false;
+    if(filters.gapsOnly && !["fail","warn"].includes(r.status)) return false;
+    if(q){
+      const hay = [c.id,c.title,c.objective,c.rationale,c.remediation,c.tags?.join(" "),categoryName[c.category],r.detail,r.evidence].join(" ").toLowerCase();
+      if(!hay.includes(q)) return false;
+    }
+    return true;
+  });
+  const byCat = Object.fromEntries(catalog.categories.map(c=>[c.id,c.order||0]));
+  const cmp = {
+    severity:(a,b)=>(SEV_ORDER[a.severity]??9)-(SEV_ORDER[b.severity]??9) || (STATUS_ORDER[s.results?.[a.id]?.status]??9)-(STATUS_ORDER[s.results?.[b.id]?.status]??9) || a.id.localeCompare(b.id),
+    status:(a,b)=>(STATUS_ORDER[s.results?.[a.id]?.status]??9)-(STATUS_ORDER[s.results?.[b.id]?.status]??9) || (SEV_ORDER[a.severity]??9)-(SEV_ORDER[b.severity]??9),
+    id:(a,b)=>a.id.localeCompare(b.id),
+    category:(a,b)=>(byCat[a.category]||0)-(byCat[b.category]||0) || a.id.localeCompare(b.id),
+  }[filters.sort];
+  return rows.sort(cmp);
+}
+function detailHtml(c,r){
+  return `<tr class="detail-row"><td colspan="6"><div class="detail-grid">
+    <div><h4>Objective</h4><p>${esc(c.objective)}</p><h4>Rationale</h4><p>${esc(c.rationale)}</p>
+      <h4>Remediation</h4><p>${esc(c.remediation)}</p></div>
+    <div><h4>Evidence · ${esc(LABEL[r.status]||r.status)}</h4><pre>${esc(r.evidence || "No evidence captured.")}</pre>
+      <p class="mini">Check: ${esc(c.check || "manual attestation")} · measured ${esc(r.duration_ms ?? "—")} ms · verified ${esc(fmtDate(r.checked_at))}</p>
+      <div class="tags">${(c.tags||[]).map(t=>`<span class="tag">${esc(t)}</span>`).join("")}</div>
+      ${(c.references||[]).length?`<p class="mini">References: ${c.references.map(x=>esc(x)).join(" · ")}</p>`:""}
+    </div>
+  </div></td></tr>`;
+}
+function renderTable(){
+  const s = current(), rows = visibleControls();
+  const categoryName = Object.fromEntries(catalog.categories.map(c=>[c.id,c.name]));
+  document.getElementById("controls-body").innerHTML = rows.map(c => {
+    const r = s.results?.[c.id] || {status:"unknown",detail:""};
+    return `<tr class="mainrow" data-id="${esc(c.id)}" tabindex="0" aria-label="Details for ${esc(c.id)}">
+      <td class="id">${esc(c.id)}</td>
+      <td><b>${esc(c.title)}</b>${c.automated?"":' <span class="mini">· manual</span>'}</td>
+      <td>${esc(categoryName[c.category]||c.category)}</td>
+      <td>${statusBadge(null,c.severity)}</td>
+      <td>${statusBadge(r.status)}</td>
+      <td class="detail">${esc(r.detail || "No detail provided.")}</td>
+    </tr>`;
+  }).join("");
+  document.getElementById("table-empty").hidden = rows.length > 0;
+  document.querySelectorAll("tr.mainrow").forEach(row => {
+    const toggle = () => {
+      const next = row.nextElementSibling;
+      if(next && next.classList.contains("detail-row")){ next.remove(); return; }
+      const c = catalog.controls.find(x=>x.id===row.dataset.id);
+      row.insertAdjacentHTML("afterend",detailHtml(c,s.results?.[c.id]||{status:"unknown",detail:""}));
+    };
+    row.addEventListener("click",toggle);
+    row.addEventListener("keydown",e=>{ if(e.key==="Enter"||e.key===" "){e.preventDefault();toggle();} });
+  });
+}
+function renderFleet(){
+  document.getElementById("fleet-body").innerHTML = snapshots.map((s,i) => {
+    const m = metrics(s);
+    const remove = i ? `<button class="btn" data-remove="${i}" title="Remove ${esc(hostLabel(s))}">Remove</button>` : `<span class="mini">Embedded</span>`;
+    const score = m.score==null ? "—" : m.score+"%";
+    return `<tr class="fleet-row${i===active?" active":""}" data-view="${i}" tabindex="0"
+        aria-label="View details for ${esc(hostLabel(s))}">
+      <td><b>${esc(hostLabel(s))}</b>${s.source?` <span class="mini">· ${esc(s.source)}</span>`:""}</td>
+      <td>${esc(s.host?.os_name||"—")}</td>
+      <td>${esc(fmtDate(s.generated_at))}${isStale(s)?' <span class="mini" style="color:var(--warn)">· stale</span>':""}</td>
+      <td><b>${score}</b></td><td>${m.gaps}</td><td>${m.high}</td><td>${remove}</td>
+    </tr>`;
+  }).join("");
+  document.querySelectorAll("[data-view]").forEach(el=>{
+    const go = ()=>setActive(Number(el.dataset.view));
+    el.addEventListener("click",event=>{ if(!event.target.closest("[data-remove]")) go(); });
+    el.addEventListener("keydown",event=>{
+      if(event.target!==el) return;
+      if(event.key==="Enter"||event.key===" "){ event.preventDefault(); go(); }
+    });
+  });
+  document.querySelectorAll("[data-remove]").forEach(el=>el.addEventListener("click",event=>{
+    event.stopPropagation();
+    const idx = Number(el.dataset.remove), wasActive = active===idx;
+    snapshots.splice(idx,1);
+    if(wasActive) active = Math.min(idx, snapshots.length-1);
+    else if(active>idx) active -= 1;
+    setActive(active);
+  }));
+}
+function renderFooter(){
+  const defs = catalog.catalog.status_definitions || {};
+  document.getElementById("footer").innerHTML =
+    Object.entries(defs).map(([k,v])=>`<b>${esc(LABEL[k]||k)}</b>: ${esc(v)}`).join(" · ") +
+    `<br>Scores exclude unverified controls from the denominator. Add snapshots from other hosts to compare posture; the dashboard never modifies a system.`;
+}
+function renderAll(){ renderHeader();renderTabs();renderCards();renderHost();renderCategories();renderChips();renderTable();renderFleet();renderFooter(); }
+
+async function importSnapshots(fileList){
+  for(const file of fileList){
+    try{
+      const s = JSON.parse(await file.text());
+      if(!s.results || typeof s.results !== "object") throw new Error("missing results object");
+      s.source = "imported";
+      const idx = snapshots.findIndex(x => hostKey(x) === hostKey(s));
+      if(idx>=0) snapshots[idx]=s; else snapshots.push(s);
+    }catch(err){
+      alert(`Could not load ${file.name}: ${err.message}`);
+    }
+  }
+  renderAll();
+}
+function updateLive(){
+  if(!lastSyncAt) return;
+  const el = document.getElementById("live");
+  const remaining = Math.max(0, Math.ceil((nextPollAt - Date.now())/1000));
+  const mm = Math.floor(remaining/60), ss = String(remaining%60).padStart(2,"0");
+  el.className = "live on";
+  el.textContent = `Live · synced ${lastSyncAt.toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"})} · next ${mm}:${ss}`;
+  el.title = "Fleet sync runs every 2 minutes";
+}
+async function poll(){
+  nextPollAt = Date.now() + POLL_MS;
+  try{
+    const r = await fetch("/api/snapshot",{cache:"no-store"});
+    if(r.ok){
+      const s = await r.json();
+      const idx = snapshots.findIndex(x => hostKey(x) === hostKey(s));
+      if(idx >= 0){
+        if(new Date(s.generated_at) > new Date(snapshots[idx].generated_at)){
+          snapshots[idx] = {...s, source: snapshots[idx].source || "local"};
+          renderAll();
+        }
+      }else{
+        snapshots.unshift({...s, source:"local"});
+        active = Math.min(active+1, snapshots.length-1);
+        renderAll();
+      }
+    }
+    const f = await fetch("/api/fleet",{cache:"no-store"});
+    if(f.ok) mergeSnapshots(await f.json());
+    pollFailures = 0;
+    lastSyncAt = new Date();
+    updateLive();
+  }catch(err){
+    pollFailures++;
+    const el = document.getElementById("live");
+    el.className = "live";
+    el.textContent = pollFailures > 1 ? "Sync unavailable · retrying every 2 min" : "Sync failed · embedded data shown";
+    el.title = "Open the dashboard through the server URL to enable fleet sync.";
+  }
+}
+document.getElementById("search").addEventListener("input",e=>{filters.q=e.target.value;renderTable();});
+document.getElementById("severity").innerHTML += ["critical","high","medium","low","info"].map(v=>`<option value="${v}">${v}</option>`).join("");
+document.getElementById("severity").addEventListener("change",e=>{filters.severity=e.target.value;renderTable();});
+document.getElementById("sort").addEventListener("change",e=>{filters.sort=e.target.value;renderTable();});
+document.getElementById("gaps-only").addEventListener("change",e=>{filters.gapsOnly=e.target.checked;renderTable();});
+document.getElementById("sync-btn").addEventListener("click",()=>{
+  if(/^https?:$/.test(location.protocol)) poll();
+  else alert("Open the dashboard through the server URL to use fleet sync. With file://, use Add host snapshot instead.");
+});
+document.getElementById("import-btn").addEventListener("click",()=>document.getElementById("import-files").click());
+document.getElementById("import-files").addEventListener("change",e=>{importSnapshots(e.target.files);e.target.value="";});
+document.getElementById("export-btn").addEventListener("click",()=>{
+  const blob = new Blob([JSON.stringify(current(),null,2)],{type:"application/json"});
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = `hardening-${(current().host?.label||"host").replace(/[^\w.-]+/g,"_")}.json`;
+  a.click(); URL.revokeObjectURL(a.href);
+});
+document.getElementById("copy-btn").addEventListener("click",async()=>{
+  const s=current(),m=metrics(s);
+  const text=`${s.host?.label||"host"} · ${fmtDate(s.generated_at)} · score ${m.score??"—"}% · ${m.gaps} gaps (${m.high} high) · ${m.assessed}/${catalog.controls.length} assessed`;
+  try{ await navigator.clipboard.writeText(text); alert("Summary copied to clipboard."); }
+  catch(err){ alert(text); }
+});
+document.getElementById("print-btn").addEventListener("click",()=>window.print());
+restoreActive();
+renderAll();
+window.addEventListener("hashchange",()=>{ restoreActive(); renderAll(); });
+if(/^https?:$/.test(location.protocol)){ poll(); setInterval(poll,POLL_MS); setInterval(updateLive,1000); }
+</script>
+</body>
+</html>

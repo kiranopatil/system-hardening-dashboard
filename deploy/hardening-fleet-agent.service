@@ -1,0 +1,20 @@
+[Unit]
+Description=Collect remote hardening snapshots over SSH and publish to dashboard
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=@AGENT_USER@
+Group=@AGENT_USER@
+WorkingDirectory=@PROJECT_DIR@
+Environment=HOME=@AGENT_HOME@
+Environment=USER=@AGENT_USER@
+EnvironmentFile=-/etc/hardening-fleet-agent.env
+ExecStart=/usr/bin/python3 @PROJECT_DIR@/fleet_agent.py --config @PROJECT_DIR@/fleet-agent.json
+TimeoutStartSec=1200
+Nice=10
+IOSchedulingClass=idle
+
+[Install]
+WantedBy=multi-user.target

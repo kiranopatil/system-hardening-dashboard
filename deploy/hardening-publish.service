@@ -1,0 +1,16 @@
+[Unit]
+Description=Universal system hardening audit and publish
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/system-hardening-dashboard
+Environment=HARDENING_CENTRAL_URL=http://192.168.0.8:8791
+EnvironmentFile=-/etc/hardening-dashboard.env
+ExecStart=/usr/bin/python3 /opt/system-hardening-dashboard/collect.py --quiet --publish ${HARDENING_CENTRAL_URL}
+Nice=10
+IOSchedulingClass=idle
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,11 @@
+[Unit]
+Description=Poll remote hosts for hardening snapshots every 3 minutes
+
+[Timer]
+OnBootSec=1min
+OnUnitInactiveSec=3min
+AccuracySec=30s
+RandomizedDelaySec=20s
+
+[Install]
+WantedBy=timers.target

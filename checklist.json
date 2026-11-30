@@ -1,0 +1,411 @@
+{
+  "schema_version": "1.0",
+  "catalog": {
+    "id": "universal-system-hardening",
+    "version": "1.0.0",
+    "name": "Universal System Hardening Checklist",
+    "description": "Platform-neutral security controls with host-specific evidence. Automated checks are implemented by adapters in collect.py; controls marked manual require operator attestation.",
+    "updated": "2026-11-30",
+    "status_definitions": {
+      "pass": "Control verified on this host.",
+      "fail": "Control is not satisfied; remediation recommended.",
+      "warn": "Partially satisfied or risk requires review.",
+      "unknown": "Check could not be completed (missing tool, permission, or unsupported platform).",
+      "manual": "Requires human attestation; no automated evidence.",
+      "not_applicable": "Control does not apply to this platform or configuration.",
+      "error": "The check raised an error; inspect the detail field."
+    },
+    "severity_weights": {
+      "critical": 4,
+      "high": 3,
+      "medium": 2,
+      "low": 1,
+      "info": 0
+    },
+    "support_floors": {
+      "debian": 12,
+      "raspbian": 12,
+      "ubuntu": 22,
+      "linuxmint": 20,
+      "rhel": 8,
+      "centos": 9,
+      "rocky": 8,
+      "almalinux": 8,
+      "fedora": 41,
+      "alpine": 3,
+      "arch": 0,
+      "macos": 14
+    }
+  },
+  "categories": [
+    {"id": "access", "name": "Identity & Access", "order": 1, "description": "Accounts, authentication, passwords, and privileged access."},
+    {"id": "network", "name": "Network & Perimeter", "order": 2, "description": "Firewall, exposed services, and network stack protections."},
+    {"id": "patches", "name": "Patch & Platform", "order": 3, "description": "Supported OS, patch posture, and platform hardening."},
+    {"id": "logging", "name": "Logging & Detection", "order": 4, "description": "Audit trails, time sync, and integrity monitoring."},
+    {"id": "filesystem", "name": "Filesystem & Process", "order": 5, "description": "Permissions, mandatory access control, and boot integrity."},
+    {"id": "services", "name": "Services & Applications", "order": 6, "description": "Attack surface from running and listening software."},
+    {"id": "resilience", "name": "Resilience & Recovery", "order": 7, "description": "Backups, restore capability, and incident readiness."},
+    {"id": "governance", "name": "Governance", "order": 8, "description": "Documentation, inventory, and periodic review processes."}
+  ],
+  "controls": [
+    {
+      "id": "ACC-001", "category": "access", "title": "Root SSH login is disabled", "severity": "critical",
+      "automated": true, "platforms": ["linux","debian","rhel", "darwin","macos"], "check": "ssh_root_login",
+      "objective": "Prevent direct remote authentication as the superuser.",
+      "rationale": "Direct root login removes accountability and gives attackers a predictable privileged target.",
+      "remediation": "Set PermitRootLogin no in the SSH server configuration (or an included drop-in), then reload the SSH service. Keep at least one non-root administrative account with a working login path.",
+      "references": ["CIS Benchmarks - SSH Server Configuration", "NIST SP 800-53 AC-6"], "tags": ["ssh", "privilege"]
+    },
+    {
+      "id": "ACC-002", "category": "access", "title": "SSH password authentication is disabled", "severity": "high",
+      "automated": true, "platforms": ["linux","debian","rhel", "darwin","macos"], "check": "ssh_password_auth",
+      "objective": "Require key-based (preferably phishing-resistant) authentication for SSH.",
+      "rationale": "Password authentication enables brute-force and credential-stuffing attacks against a network-facing service.",
+      "remediation": "Deploy authorized keys, verify access, then set PasswordAuthentication no and KbdInteractiveAuthentication no. If password auth is a documented exception, record the risk acceptance.",
+      "references": ["CIS Benchmarks - SSH Server Configuration", "NIST SP 800-53 IA-2"], "tags": ["ssh", "authentication"]
+    },
+    {
+      "id": "ACC-003", "category": "access", "title": "No local accounts have empty passwords", "severity": "critical",
+      "automated": true, "platforms": ["linux","debian","rhel", "darwin","macos"], "check": "empty_passwords",
+      "objective": "Ensure every local account requires a credential to authenticate.",
+      "rationale": "Empty passwords allow immediate unauthenticated local or console access.",
+      "remediation": "Lock or remove affected accounts (for example passwd -l <user> or usermod -L <user>) and verify no service depends on them.",
+      "references": ["CIS Benchmarks - Local AccountPassword Policy", "NIST SP 800-53 IA-5"], "tags": ["accounts", "passwords"]
+    },
+    {
+      "id": "ACC-004", "category": "access", "title": "Password maximum age is at most 365 days", "severity": "medium",
+      "automated": true, "platforms": ["linux","debian","rhel"], "check": "password_max_age",
+      "objective": "Limit the useful lifetime of stolen or weak passwords.",
+      "rationale": "Indefinitely valid passwords increase exposure from credential reuse and undetected compromise.",
+      "remediation": "Set PASS_MAX_DAYS to 365 or less in /etc/login.defs and apply chage to existing accounts where appropriate. Document risk-accepted service accounts.",
+      "references": ["CIS Benchmarks - Password Expiration", "NIST SP 800-63B"], "tags": ["passwords"]
+    },
+    {
+      "id": "ACC-005", "category": "access", "title": "Password complexity policy is enforced", "severity": "medium",
+      "automated": true, "platforms": ["linux","debian","rhel"], "check": "password_complexity",
+      "objective": "Require minimum length and complexity for new passwords.",
+      "rationale": "A PAM complexity module prevents trivially guessable passwords at creation time.",
+      "remediation": "Enable pam_pwquality (or equivalent) in the password PAM stack with minlen >= 12 and sensible character-class settings; avoid overly aggressive rules that encourage reuse.",
+      "references": ["CIS Benchmarks - Password Complexity", "NIST SP 800-63B"], "tags": ["passwords", "pam"]
+    },
+    {
+      "id": "ACC-006", "category": "access", "title": "Failed login lockout is configured", "severity": "high",
+      "automated": true, "platforms": ["linux","debian","rhel"], "check": "login_lockout",
+      "objective": "Throttle or lock repeated failed authentication attempts.",
+      "rationale": "Without rate limiting, attackers can try many passwords or keys without friction.",
+      "remediation": "Enable pam_faillock (or equivalent) in the auth/account PAM stacks, with a short deny interval and a reset window that balances denial-of-service risk.",
+      "references": ["CIS Benchmarks - Account Lockout", "NIST SP 800-53 AC-7"], "tags": ["authentication", "pam"]
+    },
+    {
+      "id": "ACC-007", "category": "access", "title": "Only one UID 0 account exists", "severity": "high",
+      "automated": true, "platforms": ["linux","debian","rhel", "darwin","macos"], "check": "single_uid0",
+      "objective": "Avoid hidden root-equivalent accounts.",
+      "rationale": "Additional UID 0 accounts bypass sudo logging and are a common persistence technique.",
+      "remediation": "Remove or rename alternate UID 0 accounts, move administrative work to named accounts with sudo, and investigate any unexpected entry.",
+      "references": ["CIS Benchmarks - Root Account", "NIST SP 800-53 AC-2"], "tags": ["accounts", "privilege"]
+    },
+    {
+      "id": "ACC-008", "category": "access", "title": "MFA is required for administrative remote access", "severity": "high",
+      "automated": false, "platforms": ["*"], "check": null,
+      "objective": "Add a second factor to administrative access paths, including VPN and management consoles.",
+      "rationale": "A stolen password or key alone should not grant administrative access.",
+      "remediation": "Enforce MFA at the identity provider, VPN, or bastion; verify break-glass accounts are protected and tested.",
+      "references": ["NIST SP 800-63B", "CIS Controls v8 Control 6"], "tags": ["mfa", "manual"]
+    },
+
+    {
+      "id": "NET-001", "category": "network", "title": "Host firewall is enabled", "severity": "high",
+      "automated": true, "platforms": ["linux","debian","rhel"], "check": "firewall_enabled",
+      "objective": "Enforce a local network policy independent of upstream network controls.",
+      "rationale": "A host firewall limits lateral movement and protects services when the host moves networks.",
+      "remediation": "Enable ufw, firewalld, or nftables with a default-deny inbound policy; allow only required management and application ports.",
+      "references": ["CIS Controls v8 Control 4", "NIST SP 800-53 SC-7"], "tags": ["firewall"]
+    },
+    {
+      "id": "NET-002", "category": "network", "title": "Default inbound firewall policy is deny", "severity": "high",
+      "automated": true, "platforms": ["linux","debian","rhel"], "check": "firewall_default_deny",
+      "objective": "Allow only explicitly approved inbound traffic.",
+      "rationale": "Default-allow policies expose newly installed services before they are reviewed.",
+      "remediation": "Set ufw default deny incoming (or equivalent nftables/iptables policy), then add narrow allow rules for required ports.",
+      "references": ["CIS Benchmarks - Firewall", "NIST SP 800-53 SC-7"], "tags": ["firewall"]
+    },
+    {
+      "id": "NET-003", "category": "network", "title": "RPC portmap service is not running", "severity": "high",
+      "automated": true, "platforms": ["linux","debian","rhel"], "check": "rpcbind_running",
+      "objective": "Avoid exposing legacy RPC endpoint mapping on the network.",
+      "rationale": "rpcbind advertises RPC services and is rarely required on modern standalone hosts.",
+      "remediation": "If NFS/RPC is not required, stop and disable rpcbind (and related nfs services) and confirm no listeners remain on port 111.",
+      "references": ["CIS Benchmarks - Optional Services", "NIST SP 800-53 CM-7"], "tags": ["services", "legacy"]
+    },
+    {
+      "id": "NET-004", "category": "network", "title": "Legacy remote desktop is not exposed on all interfaces", "severity": "high",
+      "automated": true, "platforms": ["linux","debian","rhel", "darwin","macos", "windows"], "check": "remote_desktop_exposure",
+      "objective": "Keep VNC/RDP management planes off untrusted networks.",
+      "rationale": "Remote desktop protocols are frequently targeted and often have weaker authentication than SSH or a VPN.",
+      "remediation": "Bind VNC/RDP to loopback or a private management VLAN, require VPN access, or disable it entirely when not needed.",
+      "references": ["CIS Controls v8 Control 4", "NIST SP 800-53 AC-17"], "tags": ["vnc", "rdp", "remote-access"]
+    },
+    {
+      "id": "NET-005", "category": "network", "title": "Discovery services are disabled on servers", "severity": "low",
+      "automated": true, "platforms": ["linux","debian","rhel"], "check": "discovery_services",
+      "objective": "Reduce unnecessary network broadcast and discovery traffic on server hosts.",
+      "rationale": "mDNS/DNS-SD reveals host information and expands the local attack surface where it is not needed.",
+      "remediation": "Disable and stop avahi-daemon (or equivalent) on hosts that do not require zero-configuration discovery.",
+      "references": ["CIS Benchmarks - Optional Services", "NIST SP 800-53 CM-7"], "tags": ["avahi", "discovery"]
+    },
+    {
+      "id": "NET-006", "category": "network", "title": "Reverse path filtering is enabled", "severity": "medium",
+      "automated": true, "platforms": ["linux","debian","rhel"], "check": "rp_filter",
+      "objective": "Drop packets with source addresses that are not routable via the receiving interface.",
+      "rationale": "Reverse path filtering mitigates spoofed source traffic and some reflection attacks.",
+      "remediation": "Set net.ipv4.conf.all.rp_filter and net.ipv4.conf.default.rp_filter to 1 (strict) or 2 (loose where asymmetric routing is required) via sysctl.d.",
+      "references": ["CIS Benchmarks - Network Parameters", "RFC 3704"], "tags": ["sysctl", "spoofing"]
+    },
+    {
+      "id": "NET-007", "category": "network", "title": "ICMP redirects are not accepted or sent", "severity": "medium",
+      "automated": true, "platforms": ["linux","debian","rhel"], "check": "icmp_redirects",
+      "objective": "Prevent route-table manipulation through ICMP redirects.",
+      "rationale": "Accepting redirects can route traffic through an attacker-controlled host; sending them can influence peers.",
+      "remediation": "Set accept_redirects and send_redirects to 0 for all and default interfaces via sysctl.d.",
+      "references": ["CIS Benchmarks - Network Parameters", "NIST SP 800-53 SC-7"], "tags": ["sysctl"]
+    },
+    {
+      "id": "NET-008", "category": "network", "title": "SYN flood protection is enabled", "severity": "medium",
+      "automated": true, "platforms": ["linux","debian","rhel"], "check": "tcp_syncookies",
+      "objective": "Maintain availability during TCP SYN flooding.",
+      "rationale": "SYN cookies allow the kernel to keep serving connections when the SYN backlog is exhausted.",
+      "remediation": "Set net.ipv4.tcp_syncookies = 1 via sysctl.d unless a tuned alternative is explicitly deployed.",
+      "references": ["CIS Benchmarks - Network Parameters"], "tags": ["sysctl", "availability"]
+    },
+
+    {
+      "id": "SYS-001", "category": "patches", "title": "Operating system release is supported", "severity": "high",
+      "automated": true, "platforms": ["linux","debian","rhel", "darwin","macos", "windows"], "check": "os_supported",
+      "objective": "Run an OS release that still receives security fixes.",
+      "rationale": "Unsupported releases accumulate unpatched vulnerabilities and eventually lose compatible tooling.",
+      "remediation": "Upgrade to a supported release and track the vendor lifecycle end-of-support date.",
+      "references": ["CIS Controls v8 Control 7", "NIST SP 800-53 SI-2"], "tags": ["eol", "inventory"]
+    },
+    {
+      "id": "SYS-002", "category": "patches", "title": "No security updates are pending", "severity": "high",
+      "automated": true, "platforms": ["linux","debian","rhel"], "check": "security_updates",
+      "objective": "Install security fixes within the organization's patch window.",
+      "rationale": "Known vulnerabilities with available fixes are a primary attack path.",
+      "remediation": "Review and install packages from security repositories, then re-run the check. Non-security updates are reported separately as an advisory.",
+      "references": ["CIS Controls v8 Control 7", "NIST SP 800-53 SI-2"], "tags": ["apt", "patching"]
+    },
+    {
+      "id": "SYS-003", "category": "patches", "title": "Automatic security updates are configured", "severity": "medium",
+      "automated": true, "platforms": ["linux","debian","rhel"], "check": "auto_updates",
+      "objective": "Reduce the time between a security fix being published and applied.",
+      "rationale": "Manual-only patching leaves long exposure windows on unattended hosts.",
+      "remediation": "Enable unattended-upgrades (Debian/Ubuntu), dnf-automatic (RHEL family), or an equivalent managed patching service; restrict it to security repositories where possible.",
+      "references": ["CIS Controls v8 Control 7", "NIST SP 800-53 SI-2"], "tags": ["apt", "automation"]
+    },
+    {
+      "id": "SYS-004", "category": "patches", "title": "No reboot is pending", "severity": "medium",
+      "automated": true, "platforms": ["linux","debian","rhel"], "check": "pending_reboot",
+      "objective": "Ensure kernel and library updates are actually active.",
+      "rationale": "Updated packages do not take effect until affected services restart or the host reboots.",
+      "remediation": "Schedule a reboot or restart affected services during an approved maintenance window.",
+      "references": ["NIST SP 800-53 SI-2"], "tags": ["maintenance"]
+    },
+    {
+      "id": "SYS-005", "category": "patches", "title": "Core kernel hardening sysctls are enabled", "severity": "medium",
+      "automated": true, "platforms": ["linux","debian","rhel"], "check": "kernel_hardening",
+      "objective": "Enable ASLR and filesystem link/symlink protections.",
+      "rationale": "These low-cost kernel settings raise the bar for memory-corruption and temporary-file attacks.",
+      "remediation": "Set kernel.randomize_va_space=2, fs.protected_symlinks=1, and fs.protected_hardlinks=1 via sysctl.d.",
+      "references": ["CIS Benchmarks - Kernel Hardening"], "tags": ["sysctl", "kernel"]
+    },
+    {
+      "id": "SYS-006", "category": "patches", "title": "Data at rest is encrypted where supported", "severity": "medium",
+      "automated": true, "platforms": ["linux","debian","rhel", "windows", "darwin","macos"], "check": "disk_encryption",
+      "objective": "Protect stored data if physical media is lost or stolen.",
+      "rationale": "Full-disk or volume encryption is a baseline control for laptops, removable media, and offsite systems.",
+      "remediation": "Enable LUKS, BitLocker, FileVault, or hardware-backed encryption; document any risk-accepted exception for headless/secure-location hosts.",
+      "references": ["CIS Controls v8 Control 3", "NIST SP 800-53 SC-28"], "tags": ["encryption", "physical"]
+    },
+
+    {
+      "id": "LOG-001", "category": "logging", "title": "Security audit logging is enabled", "severity": "high",
+      "automated": true, "platforms": ["linux","debian","rhel"], "check": "audit_logging",
+      "objective": "Record security-relevant events such as authentication, privilege use, and file access.",
+      "rationale": "Without audit records, detection and incident reconstruction are unreliable.",
+      "remediation": "Deploy auditd or an equivalent audit subsystem, ship logs to a central collector, and verify rules cover authentication and privilege escalation.",
+      "references": ["CIS Controls v8 Control 8", "NIST SP 800-53 AU-2"], "tags": ["auditd", "siem"]
+    },
+    {
+      "id": "LOG-002", "category": "logging", "title": "Logs are retained persistently", "severity": "medium",
+      "automated": true, "platforms": ["linux","debian","rhel"], "check": "log_retention",
+      "objective": "Keep logs across reboots for a defined retention period.",
+      "rationale": "Volatile logs disappear on reboot, destroying forensic evidence.",
+      "remediation": "Set systemd-journald Storage=persistent (or configure rsyslog/logrotate retention) and verify retention matches policy.",
+      "references": ["NIST SP 800-53 AU-11"], "tags": ["journald", "retention"]
+    },
+    {
+      "id": "LOG-003", "category": "logging", "title": "Time synchronization is active", "severity": "medium",
+      "automated": true, "platforms": ["linux","debian","rhel"], "check": "time_sync",
+      "objective": "Keep system clocks accurate for correlating events.",
+      "rationale": "Skewed clocks undermine log correlation, certificate validation, and incident timelines.",
+      "remediation": "Enable systemd-timesyncd, chrony, or another trusted NTP source and confirm it is synchronised.",
+      "references": ["NIST SP 800-53 AU-8"], "tags": ["ntp"]
+    },
+    {
+      "id": "LOG-004", "category": "logging", "title": "Authentication events are recorded", "severity": "medium",
+      "automated": true, "platforms": ["linux","debian","rhel"], "check": "auth_logging",
+      "objective": "Ensure a local record of logins, sudo use, and authentication failures exists.",
+      "rationale": "Authentication events are the minimum dataset for detecting brute force and account misuse.",
+      "remediation": "Keep journald and/or auth.log enabled and forward entries to the central log platform.",
+      "references": ["NIST SP 800-53 AU-2", "CIS Controls v8 Control 8"], "tags": ["journald", "auth"]
+    },
+    {
+      "id": "LOG-005", "category": "logging", "title": "File integrity monitoring is deployed", "severity": "medium",
+      "automated": true, "platforms": ["linux","debian","rhel"], "check": "integrity_monitoring",
+      "objective": "Detect unauthorized changes to critical system files.",
+      "rationale": "Integrity monitoring catches persistence mechanisms that patching and endpoint tools can miss.",
+      "remediation": "Deploy AIDE, Tripwire, or an equivalent FIM agent with a baseline stored off-host and alerting on changes.",
+      "references": ["CIS Controls v8 Control 8", "NIST SP 800-53 SI-7"], "tags": ["fim"]
+    },
+
+    {
+      "id": "FSH-001", "category": "filesystem", "title": "Critical authentication files have safe permissions", "severity": "high",
+      "automated": true, "platforms": ["linux","debian","rhel", "darwin","macos"], "check": "critical_file_perms",
+      "objective": "Restrict read/write access to password and privilege configuration files.",
+      "rationale": "World-readable shadow files or writable sudo configuration enable privilege escalation.",
+      "remediation": "Set /etc/shadow to root-only read (0640 root:shadow or stricter), /etc/sudoers to 0440, and /root to 0700.",
+      "references": ["CIS Benchmarks - File Permissions", "NIST SP 800-53 AC-6"], "tags": ["permissions"]
+    },
+    {
+      "id": "FSH-002", "category": "filesystem", "title": "No world-writable directories lack the sticky bit", "severity": "medium",
+      "automated": true, "platforms": ["linux","debian","rhel", "darwin","macos"], "check": "world_writable_dirs",
+      "objective": "Prevent arbitrary users from deleting or renaming files in shared directories.",
+      "rationale": "World-writable directories without sticky bits enable symlink and race-condition attacks.",
+      "remediation": "Remove the world-write bit or add the sticky bit (chmod +t) to shared temporary directories.",
+      "references": ["CIS Benchmarks - File Permissions"], "tags": ["permissions"]
+    },
+    {
+      "id": "FSH-003", "category": "filesystem", "title": "Mandatory access control is active", "severity": "high",
+      "automated": true, "platforms": ["linux","debian","rhel"], "check": "mandatory_access_control",
+      "objective": "Confine processes with SELinux or AppArmor.",
+      "rationale": "MAC limits the damage of a compromised service account or application.",
+      "remediation": "Enable AppArmor or SELinux in enforcing mode, ensure profiles cover network-facing services, and monitor denials.",
+      "references": ["CIS Controls v8 Control 4", "NIST SP 800-53 AC-3"], "tags": ["apparmor", "selinux"]
+    },
+    {
+      "id": "FSH-004", "category": "filesystem", "title": "Setuid/setgid binaries are inventoried", "severity": "low",
+      "automated": true, "platforms": ["linux","debian","rhel", "darwin","macos"], "check": "setuid_inventory",
+      "objective": "Track privileged binaries and remove unnecessary ones.",
+      "rationale": "Unreviewed setuid binaries are a common local privilege escalation path.",
+      "remediation": "Maintain an allowlisted baseline of setuid/setgid files, investigate new entries, and remove the setuid bit from unneeded binaries.",
+      "references": ["CIS Benchmarks - Setuid Programs"], "tags": ["privilege", "inventory"]
+    },
+    {
+      "id": "FSH-005", "category": "filesystem", "title": "Secure or verified boot is enabled where supported", "severity": "medium",
+      "automated": true, "platforms": ["linux","debian","rhel", "windows", "darwin","macos"], "check": "secure_boot",
+      "objective": "Protect the boot chain from unauthorized modification.",
+      "rationale": "Verified boot prevents persistent bootloader and kernel tampering.",
+      "remediation": "Enable UEFI Secure Boot (or platform equivalent) with a protected key database; document not-applicable systems such as some embedded boards.",
+      "references": ["CIS Controls v8 Control 3", "NIST SP 800-53 SI-7"], "tags": ["boot", "uefi"]
+    },
+
+    {
+      "id": "SVC-001", "category": "services", "title": "Network-facing services are minimized", "severity": "medium",
+      "automated": true, "platforms": ["linux","debian","rhel"], "check": "service_minimization",
+      "objective": "Run only services with a documented business need.",
+      "rationale": "Every listening daemon expands the attack surface and patch burden.",
+      "remediation": "Disable optional services (for example Bluetooth, discovery, print, RPC, or desktop helpers) on servers through systemctl or package removal.",
+      "references": ["CIS Controls v8 Control 4", "NIST SP 800-53 CM-7"], "tags": ["services", "attack-surface"]
+    },
+    {
+      "id": "SVC-002", "category": "services", "title": "Cleartext legacy protocols are absent", "severity": "high",
+      "automated": true, "platforms": ["linux","debian","rhel"], "check": "legacy_protocols",
+      "objective": "Do not expose telnet, FTP, or other unencrypted remote protocols.",
+      "rationale": "Cleartext protocols leak credentials and data to passive observers.",
+      "remediation": "Disable telnet/ftp daemons, replace with SSH/SFTP/SCP, and close associated ports in the host firewall.",
+      "references": ["CIS Benchmarks - Optional Services", "NIST SP 800-53 SC-8"], "tags": ["telnet", "ftp"]
+    },
+    {
+      "id": "SVC-003", "category": "services", "title": "Management interfaces are not exposed publicly", "severity": "high",
+      "automated": true, "platforms": ["linux","debian","rhel"], "check": "management_binding",
+      "objective": "Bind admin APIs and development tools to loopback, a management VLAN, or a VPN.",
+      "rationale": "Unauthenticated admin APIs exposed on all interfaces are directly reachable by anyone on the network.",
+      "remediation": "Set bind addresses to 127.0.0.1/::1, place the service behind an authenticated reverse proxy or VPN, and verify with ss/netstat.",
+      "references": ["CIS Controls v8 Control 4", "NIST SP 800-53 AC-17"], "tags": ["bind", "admin"]
+    },
+    {
+      "id": "SVC-004", "category": "services", "title": "Stale user accounts are removed or disabled", "severity": "medium",
+      "automated": true, "platforms": ["linux","debian","rhel"], "check": "stale_accounts",
+      "objective": "Remove accounts that no longer correspond to an active user or service.",
+      "rationale": "Abandoned accounts are attractive targets and complicate incident attribution.",
+      "remediation": "Review accounts with no recent login, disable or remove them, and keep an owner and purpose for every service account.",
+      "references": ["CIS Controls v8 Control 5", "NIST SP 800-53 AC-2"], "tags": ["accounts", "lifecycle"]
+    },
+
+    {
+      "id": "RES-001", "category": "resilience", "title": "Backups are configured and scheduled", "severity": "high",
+      "automated": true, "platforms": ["*"], "check": "backup_configuration",
+      "objective": "Maintain a recurring, automated backup of critical data and configuration.",
+      "rationale": "Without tested backups, ransomware and hardware failure cause permanent data loss.",
+      "remediation": "Configure an approved backup client or scheduled job covering required paths and system configuration; verify schedules and retention.",
+      "references": ["CIS Controls v8 Control 11", "NIST SP 800-53 CP-9"], "tags": ["backup"]
+    },
+    {
+      "id": "RES-002", "category": "resilience", "title": "Backup restore has been tested", "severity": "high",
+      "automated": false, "platforms": ["*"], "check": null,
+      "objective": "Prove that backups can be restored within the recovery time and recovery point objectives.",
+      "rationale": "An untested backup is an assumption, not a recovery capability.",
+      "remediation": "Perform and document a restore test on a schedule, including integrity checks and application-level validation.",
+      "references": ["CIS Controls v8 Control 11", "NIST SP 800-53 CP-10"], "tags": ["backup", "manual"]
+    },
+    {
+      "id": "RES-003", "category": "resilience", "title": "An offline or immutable backup copy exists", "severity": "medium",
+      "automated": false, "platforms": ["*"], "check": null,
+      "objective": "Keep at least one recovery copy that ransomware or an administrator compromise cannot delete.",
+      "rationale": "Online credentials can be used to erase accessible backups during an incident.",
+      "remediation": "Use object lock, immutable snapshots, or offline media with restricted credentials and periodic rotation.",
+      "references": ["CIS Controls v8 Control 11"], "tags": ["backup", "manual"]
+    },
+    {
+      "id": "RES-004", "category": "resilience", "title": "Incident response plan is documented", "severity": "medium",
+      "automated": false, "platforms": ["*"], "check": null,
+      "objective": "Define roles, escalation paths, and containment steps before an incident occurs.",
+      "rationale": "Ad hoc incident handling delays containment and increases data loss.",
+      "remediation": "Publish an incident response runbook with contacts, decision authority, evidence handling, and communication templates; exercise it periodically.",
+      "references": ["CIS Controls v8 Control 15", "NIST SP 800-61"], "tags": ["incident", "manual"]
+    },
+
+    {
+      "id": "GOV-001", "category": "governance", "title": "Asset inventory is current", "severity": "medium",
+      "automated": false, "platforms": ["*"], "check": null,
+      "objective": "Know which systems exist, their owners, and their criticality.",
+      "rationale": "You cannot patch, monitor, or recover systems you do not know about.",
+      "remediation": "Maintain an inventory with owner, OS, role, network location, and support status; reconcile it with discovery data regularly.",
+      "references": ["CIS Controls v8 Control 1", "NIST SP 800-53 CM-8"], "tags": ["inventory", "manual"]
+    },
+    {
+      "id": "GOV-002", "category": "governance", "title": "Hardening exceptions have an owner and expiry", "severity": "low",
+      "automated": false, "platforms": ["*"], "check": null,
+      "objective": "Make deviations from the standard explicit, justified, and time-limited.",
+      "rationale": "Unmanaged exceptions become permanent security debt.",
+      "remediation": "Record each exception with business justification, compensating control, approver, and review date.",
+      "references": ["NIST SP 800-53 CA-5", "CIS Controls v8 Control 2"], "tags": ["exceptions", "manual"]
+    },
+    {
+      "id": "GOV-003", "category": "governance", "title": "Periodic vulnerability assessments are performed", "severity": "medium",
+      "automated": false, "platforms": ["*"], "check": null,
+      "objective": "Independently verify that controls remain effective over time.",
+      "rationale": "Point-in-time checks drift as configurations and software change.",
+      "remediation": "Schedule authenticated vulnerability scans and periodic configuration reviews; track findings to closure.",
+      "references": ["CIS Controls v8 Control 7", "NIST SP 800-53 RA-5"], "tags": ["vulnerability", "manual"]
+    },
+    {
+      "id": "GOV-004", "category": "governance", "title": "Users receive security awareness training", "severity": "low",
+      "automated": false, "platforms": ["*"], "check": null,
+      "objective": "Reduce human error in authentication, handling data, and reporting incidents.",
+      "rationale": "Technical controls cannot fully compensate for phishing and unsafe handling practices.",
+      "remediation": "Provide onboarding and annual refresher training, including phishing reporting procedures.",
+      "references": ["CIS Controls v8 Control 14", "NIST SP 800-53 AT-2"], "tags": ["training", "manual"]
+    }
+  ]
+}

@@ -1,0 +1,24 @@
+{
+  "dashboard_url": "http://127.0.0.1:8791",
+  "ingest_token_env": "HARDENING_INGEST_TOKEN",
+  "common_user": "hardening",
+  "ssh_key": "",
+  "hosts_file": "hostlist.txt",
+  "ssh_bin": "ssh",
+  "ssh_options": [
+    "-o", "BatchMode=yes",
+    "-o", "ConnectTimeout=15",
+    "-o", "StrictHostKeyChecking=accept-new"
+  ],
+  "python": "python3",
+  "collector": "/opt/system-hardening-dashboard/collect.py",
+  "checklist": "/opt/system-hardening-dashboard/checklist.json",
+  "sudo": false,
+  "extra_args": [],
+  "timeout": 180,
+  "retries": 1,
+  "retry_delay": 2,
+  "parallel": 4,
+  "save_dir": "data/fleet-agent",
+  "hosts": []
+}

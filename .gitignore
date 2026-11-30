@@ -1,0 +1,21 @@
+# Python
+__pycache__/
+*.py[cod]
+*.tmp
+*.log
+
+# Local configuration and secrets
+fleet-agent.json
+hostlist.txt
+.fleet-agent.env
+.env
+
+# Runtime output and generated artifacts
+data/
+snapshot.json
+dashboard.html
+
+# Editors / OS
+.DS_Store
+.idea/
+.vscode/
