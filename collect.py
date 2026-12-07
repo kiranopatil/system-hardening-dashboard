@@ -25,6 +25,7 @@ import urllib.error
 import urllib.request
 from functools import wraps
 from pathlib import Path
+import concurrent.futures
 
 ROOT = Path(__file__).resolve().parent
 CATALOG_VERSION = "1.0.0"
@@ -105,8 +106,15 @@ def guarded(fn):
     return wrapper
 
 
-def run(argv, timeout=8):
-    return subprocess.run(
+_WHICH_CACHE = {}
+_RUN_CACHE = {}
+
+
+def run(argv, timeout=8, cache=False):
+    key = (tuple(argv), int(timeout), bool(cache))
+    if cache and key in _RUN_CACHE:
+        return _RUN_CACHE[key]
+    proc = subprocess.run(
         list(argv),
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
@@ -115,6 +123,9 @@ def run(argv, timeout=8):
         timeout=timeout,
         check=False,
     )
+    if cache:
+        _RUN_CACHE[key] = proc
+    return proc
 
 
 def combined(proc):
@@ -131,31 +142,47 @@ def read_text(path, default=""):
         return default
 
 
+_SERVICE_ACTIVE = {}
+_SERVICE_ENABLED = {}
+
+
 def which(name):
-    return shutil.which(name)
+    if name not in _WHICH_CACHE:
+        _WHICH_CACHE[name] = shutil.which(name)
+    return _WHICH_CACHE[name]
 
 
 def is_active(unit, timeout=6):
+    if unit in _SERVICE_ACTIVE:
+        return _SERVICE_ACTIVE[unit]
     exe = which("systemctl")
     if not exe:
+        _SERVICE_ACTIVE[unit] = None
         return None
-    proc = run([exe, "is-active", unit], timeout=timeout)
+    proc = run([exe, "is-active", unit], timeout=timeout, cache=True)
     value = (proc.stdout or "").strip()
-    return value if value in ("active", "inactive", "failed", "unknown") else None
+    result = value if value in ("active", "inactive", "failed", "unknown") else None
+    _SERVICE_ACTIVE[unit] = result
+    return result
 
 
 def is_enabled(unit, timeout=6):
+    if unit in _SERVICE_ENABLED:
+        return _SERVICE_ENABLED[unit]
     exe = which("systemctl")
     if not exe:
+        _SERVICE_ENABLED[unit] = None
         return None
-    proc = run([exe, "is-enabled", unit], timeout=timeout)
-    return (proc.stdout or "").strip() or None
+    proc = run([exe, "is-enabled", unit], timeout=timeout, cache=True)
+    result = (proc.stdout or "").strip() or None
+    _SERVICE_ENABLED[unit] = result
+    return result
 
 
 def sysctl_value(key, timeout=6):
     exe = which("sysctl")
     if exe:
-        proc = run([exe, "-n", key], timeout=timeout)
+        proc = run([exe, "-n", key], timeout=timeout, cache=True)
         if proc.returncode == 0 and proc.stdout.strip():
             return proc.stdout.strip()
     proc_path = Path("/proc/sys") / key.replace(".", "/")
@@ -230,41 +257,59 @@ def parse_os_release():
 
 
 def tcp_listeners(timeout=10):
-    """Listening TCP sockets on Linux (ss) or macOS/BSD (lsof/netstat)."""
+    cache_key = ("__tcp_listeners__", timeout)
+    if cache_key in _RUN_CACHE:
+        return _RUN_CACHE[cache_key]
     parsed = []
     ss = which("ss")
     if ss:
-        proc = run([ss, "-tln"], timeout=timeout)
+        proc = run([ss, "-lntH"], timeout=timeout, cache=True)
         if proc.returncode == 0:
-            for line in proc.stdout.splitlines()[1:]:
+            for line in proc.stdout.splitlines():
                 cols = line.split()
-                if len(cols) >= 4:
-                    address = cols[3]
-                    parsed.append({"address": address, "port": address.rsplit(":", 1)[-1], "line": line.strip()})
+                if len(cols) < 4:
+                    continue
+                local = cols[3]
+                if ":" in local:
+                    address, port = local.rsplit(":", 1)
+                elif "." in local:
+                    address, port = local.rsplit(".", 1)
+                else:
+                    continue
+                parsed.append({"address": address, "port": port, "line": line.strip()})
+            _RUN_CACHE[cache_key] = parsed
             return parsed
     lsof = which("lsof")
     if lsof:
-        proc = run([lsof, "-nP", "-iTCP", "-sTCP:LISTEN"], timeout=timeout)
+        proc = run([lsof, "-nP", "-iTCP", "-sTCP:LISTEN"], timeout=timeout, cache=True)
         if proc.returncode == 0:
             for line in proc.stdout.splitlines()[1:]:
                 cols = line.split()
                 if len(cols) < 9:
                     continue
-                address = cols[8]
-                port = address.rsplit(":", 1)[-1]
+                local = cols[8]
+                if ":" in local:
+                    address, port = local.rsplit(":", 1)
+                elif "." in local:
+                    address, port = local.rsplit(".", 1)
+                else:
+                    continue
                 parsed.append({"address": address, "port": port, "line": line.strip()})
+            _RUN_CACHE[cache_key] = parsed
             return parsed
     netstat = which("netstat")
     if netstat:
-        proc = run([netstat, "-an"], timeout=timeout)
-        if proc.returncode == 0:
-            for line in proc.stdout.splitlines():
-                cols = line.split()
-                if len(cols) >= 4 and cols[-1].upper() == "LISTEN":
-                    address = cols[3]
-                    port = address.rsplit(".", 1)[-1]
-                    if port.isdigit():
-                        parsed.append({"address": address, "port": port, "line": line.strip()})
+        proc = run([netstat, "-an"], timeout=timeout, cache=True)
+        for line in proc.stdout.splitlines():
+            if "LISTEN" not in line.upper():
+                continue
+            cols = line.split()
+            if len(cols) >= 4 and cols[-1].upper() == "LISTEN":
+                address = cols[3]
+                port = address.rsplit(".", 1)[-1]
+                if port.isdigit():
+                    parsed.append({"address": address, "port": port, "line": line.strip()})
+    _RUN_CACHE[cache_key] = parsed
     return parsed
 
 
@@ -1326,28 +1371,43 @@ def collect(catalog, args):
     results = {}
     facts = host_facts(args)
     HOST_TAGS = set(facts["platform_tags"])
-    for control in catalog["controls"]:
+    workers = max(1, min(int(getattr(args, "jobs", 4) or 1), 8))
+
+    def run_one(control):
         check_key = control.get("check")
         platforms = control.get("platforms") or ["*"]
         if "*" not in platforms and not HOST_TAGS.intersection(platforms):
-            results[control["id"]] = make_result(
+            return make_result(
                 "not_applicable",
                 f"Control applies to {', '.join(platforms)}; this host provides {', '.join(sorted(HOST_TAGS))}.")
-            continue
         if not control.get("automated") or not check_key:
-            results[control["id"]] = make_result("manual", "Requires operator attestation; no automated check is defined.")
-            continue
+            return make_result("manual", "Requires operator attestation; no automated check is defined.")
         adapter = CHECKS.get(check_key)
         if not adapter:
-            results[control["id"]] = make_result("unknown", f"No collector adapter is registered for check '{check_key}'.")
-            continue
+            return make_result("unknown", f"No collector adapter is registered for check '{check_key}'.")
         started = dt.datetime.now(dt.timezone.utc)
         result = adapter()
         finished = dt.datetime.now(dt.timezone.utc)
         result["checked_at"] = finished.isoformat(timespec="seconds")
         result["duration_ms"] = round((finished - started).total_seconds() * 1000)
-        results[control["id"]] = result
-    return results
+        return result
+
+    controls = list(catalog["controls"])
+    if workers == 1:
+        for control in controls:
+            results[control["id"]] = run_one(control)
+        return results
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=workers, thread_name_prefix="hardening") as pool:
+        future_map = {pool.submit(run_one, control): control["id"] for control in controls}
+        for future in concurrent.futures.as_completed(future_map):
+            control_id = future_map[future]
+            try:
+                results[control_id] = future.result()
+            except Exception as exc:
+                results[control_id] = make_result("error", f"{type(exc).__name__}: {exc}")
+    # preserve deterministic ordering by rebuilding in catalog order
+    return {control["id"]: results.get(control["id"], make_result("error", "missing result")) for control in controls}
 
 
 def main():
@@ -1359,6 +1419,8 @@ def main():
     parser.add_argument("--fail-on-gaps", action="store_true", help="Exit with status 1 when fail/warn controls exist.")
     parser.add_argument("--quiet", action="store_true", help="Suppress the console summary.")
     parser.add_argument("--stdout", action="store_true", help="Write the snapshot JSON to stdout instead of --output (for SSH-based fleet agents).")
+    parser.add_argument("--jobs", type=int, default=int(os.environ.get("HARDENING_JOBS", "4")),
+                        help="Parallel check workers (default: 4, use 1 to disable).")
     parser.add_argument("--publish", metavar="URL", help="POST the snapshot to a central dashboard, e.g. http://192.168.0.8:8791.")
     parser.add_argument("--ingest-token", default=os.environ.get("HARDENING_INGEST_TOKEN"),
                         help="Ingest token (default: HARDENING_INGEST_TOKEN environment variable).")

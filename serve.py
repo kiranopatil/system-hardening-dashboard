@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+import hashlib
 import hmac
 import json
 import os
@@ -22,12 +23,14 @@ import build
 ROOT = Path(__file__).resolve().parent
 DATA_DIR = ROOT / "data" / "snapshots"
 HISTORY_DIR = DATA_DIR / "history"
-STATE = {"html": None, "snapshot": None}
+STATE = {"html": None, "snapshot": None, "snapshot_hash": None}
 FLEET = {}
 AUTH = {"user": "admin", "password": None}
 INGEST_TOKEN = None
 LOCK = threading.Lock()
 FLEET_LOCK = threading.Lock()
+REFRESH_LOCK = threading.Lock()
+REFRESH_MIN_INTERVAL = int(os.environ.get("HARDENING_REFRESH_MIN_INTERVAL", "30"))
 
 
 def read_json(path):
@@ -61,7 +64,27 @@ def load_fleet():
                 print(f"Skipping invalid fleet snapshot {path.name}: {exc}", file=sys.stderr, flush=True)
 
 
-def store_snapshot(snapshot):
+def snapshot_hash(snapshot):
+    payload = json.dumps(snapshot, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
+HISTORY_KEEP = int(os.environ.get("HARDENING_HISTORY_KEEP", "200"))
+
+
+def prune_history(key):
+    if HISTORY_KEEP <= 0:
+        return
+    files = sorted(HISTORY_DIR.glob(f"{key}_*.json"))
+    excess = len(files) - HISTORY_KEEP
+    for path in files[:max(0, excess)]:
+        try:
+            path.unlink()
+        except OSError:
+            pass
+
+
+def store_snapshot(snapshot, keep_history=True):
     if snapshot.get("schema_version") != "1.0" or not isinstance(snapshot.get("results"), dict):
         raise ValueError("invalid snapshot schema")
     if not isinstance(snapshot.get("host"), dict) or not snapshot.get("generated_at"):
@@ -69,31 +92,54 @@ def store_snapshot(snapshot):
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     HISTORY_DIR.mkdir(parents=True, exist_ok=True)
     target = fleet_file(snapshot)
+    digest = snapshot_hash(snapshot)
+    key = snapshot_key(snapshot)
+    # Skip disk churn when the same host reports an identical snapshot.
+    if target.is_file():
+        try:
+            existing = read_json(target)
+            if snapshot_hash(existing) == digest:
+                with FLEET_LOCK:
+                    FLEET[key] = existing
+                return target
+        except Exception:
+            pass
     tmp = target.with_suffix(".json.tmp")
     tmp.write_text(json.dumps(snapshot, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     tmp.replace(target)
-    stamp = safe_name(snapshot["generated_at"].replace(":", "-"))
-    history = HISTORY_DIR / f"{snapshot_key(snapshot)}_{stamp}.json"
-    history.write_text(json.dumps(snapshot, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    if keep_history:
+        stamp = safe_name(snapshot["generated_at"].replace(":", "-"))
+        history = HISTORY_DIR / f"{key}_{stamp}.json"
+        history.write_text(json.dumps(snapshot, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        prune_history(key)
     with FLEET_LOCK:
-        FLEET[snapshot_key(snapshot)] = snapshot
+        FLEET[key] = snapshot
     return target
 
 
-def refresh():
+def refresh(force=False):
     """Re-run the read-only collector and atomically swap in fresh artifacts."""
-    subprocess.run([sys.executable, str(ROOT / "collect.py"), "--quiet"], check=True, timeout=180)
-    snapshot = read_json(ROOT / "snapshot.json")
-    catalog = read_json(ROOT / "checklist.json")
-    html = build.render(catalog, snapshot)
-    with LOCK:
-        STATE["snapshot"] = snapshot
-        STATE["html"] = html
-    try:
-        store_snapshot(snapshot)  # the central host is part of the fleet too
-    except Exception as exc:
-        print(f"Could not store local snapshot in fleet: {exc}", file=sys.stderr, flush=True)
-    return snapshot
+    with REFRESH_LOCK:
+        with LOCK:
+            last = STATE.get("last_refresh_at") or 0
+            if not force and STATE.get("snapshot") and (time.time() - last) < REFRESH_MIN_INTERVAL:
+                return STATE["snapshot"]
+        subprocess.run([sys.executable, str(ROOT / "collect.py"), "--quiet"], check=True, timeout=180)
+        snapshot = read_json(ROOT / "snapshot.json")
+        digest = snapshot_hash(snapshot)
+        with LOCK:
+            same = digest == STATE.get("snapshot_hash")
+            STATE["snapshot"] = snapshot
+            STATE["snapshot_hash"] = digest
+            STATE["last_refresh_at"] = time.time()
+            if not same or not STATE.get("html"):
+                catalog = read_json(ROOT / "checklist.json")
+                STATE["html"] = build.render(catalog, snapshot)
+        try:
+            store_snapshot(snapshot)  # the central host is part of the fleet too
+        except Exception as exc:
+            print(f"Could not store local snapshot in fleet: {exc}", file=sys.stderr, flush=True)
+        return snapshot
 
 
 def load_or_refresh():
@@ -102,18 +148,44 @@ def load_or_refresh():
         snapshot = read_json(ROOT / "snapshot.json")
         with LOCK:
             STATE["snapshot"] = snapshot
+            STATE["snapshot_hash"] = snapshot_hash(snapshot)
             STATE["html"] = build.render(catalog, snapshot)
     except Exception as exc:
         print(f"Cache load failed: {exc}", file=sys.stderr)
-    try:
-        snapshot = refresh()
-        print(f"Fresh snapshot: {snapshot['generated_at']}", flush=True)
-    except Exception as exc:
-        print(f"Initial refresh failed; serving last good cache: {exc}", file=sys.stderr, flush=True)
+    # Serve cached state immediately; refresh in the background to avoid slow startup.
+    def initial_refresh():
+        try:
+            snapshot = refresh(force=True)
+            print(f"Fresh snapshot: {snapshot['generated_at']}", flush=True)
+        except Exception as exc:
+            print(f"Initial refresh failed; keeping last good cache: {exc}", file=sys.stderr, flush=True)
+    threading.Thread(target=initial_refresh, daemon=True, name="initial-refresh").start()
 
 
 class Handler(BaseHTTPRequestHandler):
     server_version = "HardeningDashboard/1.0"
+
+    def _etag_for(self, text):
+        return '"' + hashlib.sha256(text.encode("utf-8")).hexdigest()[:16] + '"'
+
+    def send_html(self, html):
+        body = html.encode("utf-8")
+        etag = self._etag_for(html)
+        if self.headers.get("If-None-Match") == etag:
+            self.send_response(304)
+            self.send_header("ETag", etag)
+            self.send_header("Cache-Control", "private, max-age=0, must-revalidate")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("ETag", etag)
+        self.send_header("Cache-Control", "private, max-age=0, must-revalidate")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.end_headers()
+        self.wfile.write(body)
 
     def authorized(self):
         password = AUTH["password"]
@@ -155,7 +227,7 @@ class Handler(BaseHTTPRequestHandler):
         if path in ("/", "/index.html", "/dashboard"):
             if html is None:
                 return self.send_payload({"error": "dashboard not built"}, "application/json", 503)
-            return self.send_payload(html, "text/html; charset=utf-8")
+            return self.send_html(html)
         if path == "/api/snapshot":
             if snapshot is None:
                 return self.send_payload({"error": "no snapshot"}, "application/json", 503)
